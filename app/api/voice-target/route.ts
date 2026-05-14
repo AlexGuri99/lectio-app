@@ -17,8 +17,7 @@ export async function POST(request: Request) {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        // Zero-cost dynamic inference router
-        model: "openrouter/free", 
+        model: "mistralai/mistral-7b-instruct:free", 
         messages: [{ role: "user", content: prompt }],
         temperature: 0.7
       })
