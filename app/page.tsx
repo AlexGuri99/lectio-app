@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState, useRef } from 'react';
-import { BookOpen, Mic, Play, Pause, ArrowLeft, Square, Sparkles, Upload } from 'lucide-react';
+import { BookOpen, Mic, Play, Pause, ArrowLeft, Square, Sparkles, Upload, Zap, Check } from 'lucide-react';
 
 declare global {
   interface Window {
@@ -19,11 +19,17 @@ interface AnalyzedWord {
 }
 
 // Expand screen state types to support our 4 modes
-type ScreenType = 'dashboard' | 'rsvp' | 'voice' | 'dynamic' | 'ingest';
+type ScreenType = 'dashboard' | 'rsvp' | 'voice' | 'dynamic' | 'ingest' | 'challenge';
 
 export default function Home() {
   const [userName, setUserName] = useState<string | null>(null);
   const [activeScreen, setActiveScreen] = useState<ScreenType>('dashboard');
+
+  // Shared Target State (the source of truth for all modules)
+  const [targetWords, setTargetWords] = useState<string[]>(RSVP_TEXT);
+  
+  // User Ingestion State (Manual tab)
+  const [customText, setCustomText] = useState("");
 
   // RSVP State
   const [rsvpWords, setRsvpWords] = useState<string[]>(RSVP_TEXT);
@@ -41,8 +47,12 @@ export default function Home() {
   const [wordAnalysis, setWordAnalysis] = useState<AnalyzedWord[]>([]);
   const recognitionRef = useRef<any>(null);
 
-  // User Ingestion State
-  const [customText, setCustomText] = useState("");
+  // User Ingestion Tab States
+  const [activeIngestTab, setActiveIngestTab] = useState<'Manual' | 'AI'>('Manual');
+  const [topic, setTopic] = useState("Технологии и ИИ");
+  const [difficulty, setDifficulty] = useState("B1 (Средний)");
+  const [isLoadingAI, setIsLoadingAI] = useState(false);
+  const [aiText, setAiText] = useState("");
 
   // --- LOCAL STORAGE RECOVERY ---
   useEffect(() => {
@@ -149,6 +159,40 @@ export default function Home() {
     setWordAnalysis(analysisMap);
   };
 
+  const toggleChallengeRecording = () => {
+    if (isRecording) {
+      recognitionRef.current?.stop();
+      setIsRecording(false);
+      setIsPlaying(false);
+      analyzeChallengeScore(transcript);
+    } else {
+      setTranscript("");
+      setScore(null);
+      setWordAnalysis([]);
+      setWordIndex(0);
+      recognitionRef.current?.start();
+      setIsRecording(true);
+      setIsPlaying(true); // Auto-starts the RSVP flasher
+    }
+  };
+
+  const analyzeChallengeScore = (userSpeech: string) => {
+    const clean = (text: string) => text.toLowerCase().replace(/[.,!?;:]/g, '').trim();
+    const spokenWordsArray = clean(userSpeech).split(/\s+/);
+    let correctCount = 0;
+
+    // Evaluates voice against whatever is loaded in the RSVP state
+    const analysisMap: AnalyzedWord[] = rsvpWords.map(targetWord => {
+      const isFound = spokenWordsArray.includes(clean(targetWord));
+      if (isFound) correctCount++;
+      return { word: targetWord, isCorrect: isFound };
+    });
+
+    const calculatedPercent = Math.round((correctCount / rsvpWords.length) * 100);
+    setScore(calculatedPercent > 100 ? 100 : calculatedPercent);
+    setWordAnalysis(analysisMap);
+  };
+
   const fetchNewVoiceTarget = async () => {
     setIsLoadingVoiceTarget(true);
     setScore(null);
@@ -189,7 +233,7 @@ export default function Home() {
 
         {/* Card 1: RSVP */}
         <button
-          onClick={() => { setRsvpWords(RSVP_TEXT); setActiveScreen('rsvp'); }}
+          onClick={() => { setTargetWords(RSVP_TEXT); setActiveScreen('rsvp'); }}
           className="bg-white border-2 border-[#2c2c2c] rounded-2xl p-5 flex flex-col items-center justify-between gap-4 shadow-[4px_4px_0px_rgba(44,44,44,1)] active:shadow-none active:translate-y-[4px] active:translate-x-[4px] transition-all min-h-[140px]"
         >
           <div className="bg-[#4A90E2] p-3 rounded-full border-2 border-[#2c2c2c] text-white">
@@ -215,23 +259,9 @@ export default function Home() {
           </div>
         </button>
 
-        {/* Card 3: Dynamic Content */}
+        {/* Card 3: Unified User Ingestion */}
         <button
-          onClick={() => setActiveScreen('dynamic')}
-          className="bg-white border-2 border-[#2c2c2c] rounded-2xl p-5 flex flex-col items-center justify-between gap-4 shadow-[4px_4px_0px_rgba(44,44,44,1)] active:shadow-none active:translate-y-[4px] active:translate-x-[4px] transition-all min-h-[140px]"
-        >
-          <div className="bg-[#7B1FA2] p-3 rounded-full border-2 border-[#2c2c2c] text-white">
-            <Sparkles size={24} />
-          </div>
-          <div className="text-center">
-            <span className="font-black text-sm uppercase block text-[#2c2c2c]">Генерация</span>
-            <span className="text-xs font-bold text-gray-500">AI Текст</span>
-          </div>
-        </button>
-
-        {/* Card 4: User Ingestion */}
-        <button
-          onClick={() => setActiveScreen('ingest')}
+          onClick={() => { setActiveIngestTab('Manual'); setActiveScreen('ingest'); }}
           className="bg-white border-2 border-[#2c2c2c] rounded-2xl p-5 flex flex-col items-center justify-between gap-4 shadow-[4px_4px_0px_rgba(44,44,44,1)] active:shadow-none active:translate-y-[4px] active:translate-x-[4px] transition-all min-h-[140px]"
         >
           <div className="bg-[#43A047] p-3 rounded-full border-2 border-[#2c2c2c] text-white">
@@ -239,7 +269,21 @@ export default function Home() {
           </div>
           <div className="text-center">
             <span className="font-black text-sm uppercase block text-[#2c2c2c]">Свой Текст</span>
-            <span className="text-xs font-bold text-gray-500">Ввод</span>
+            <span className="text-xs font-bold text-gray-500">Ввод / AI</span>
+          </div>
+        </button>
+
+        {/* Card 4: Challenge Mode */}
+        <button
+          onClick={() => { setWordIndex(0); setScore(null); setActiveScreen('challenge'); }}
+          className="bg-white border-2 border-[#2c2c2c] rounded-2xl p-5 flex flex-col items-center justify-between gap-4 shadow-[4px_4px_0px_rgba(44,44,44,1)] active:shadow-none active:translate-y-[4px] active:translate-x-[4px] transition-all min-h-[140px]"
+        >
+          <div className="bg-[#E53935] p-3 rounded-full border-2 border-[#2c2c2c] text-white">
+            <Zap size={24} />
+          </div>
+          <div className="text-center">
+            <span className="font-black text-sm uppercase block text-[#2c2c2c]">Синхронно</span>
+            <span className="text-xs font-bold text-gray-500">Challenge</span>
           </div>
         </button>
 
@@ -344,67 +388,126 @@ export default function Home() {
     );
   };
 
-  // New UI Placeholder: Dynamic Content
-  const renderDynamic = () => (
+  const renderChallenge = () => (
     <div className="flex flex-col h-full w-full max-w-md mx-auto animate-in slide-in-from-right-8 duration-300">
       <header className="flex items-center justify-between mb-8">
-        <button onClick={() => setActiveScreen('dashboard')} className="p-2 border-2 border-[#2c2c2c] rounded-full shadow-[2px_2px_0px_rgba(44,44,44,1)] active:shadow-none active:translate-y-[2px] bg-white">
+        <button onClick={() => { setActiveScreen('dashboard'); setIsPlaying(false); setIsRecording(false); recognitionRef.current?.stop(); }} className="p-2 border-2 border-[#2c2c2c] rounded-full shadow-[2px_2px_0px_rgba(44,44,44,1)] active:shadow-none active:translate-y-[2px] bg-white">
           <ArrowLeft size={20} />
         </button>
-        <h2 className="font-black text-lg uppercase tracking-wide">AI Генерация</h2>
-        <div className="w-10"></div>
+        <h2 className="font-black text-lg uppercase tracking-wide">Синхронно</h2>
+        <div className="bg-white border-2 border-[#2c2c2c] px-3 py-1 rounded-full font-bold shadow-[2px_2px_0px_rgba(44,44,44,1)] text-xs">
+          {wpm} WPM
+        </div>
       </header>
-      <div className="bg-white border-2 border-[#2c2c2c] rounded-3xl p-8 shadow-[4px_4px_0px_rgba(44,44,44,1)] flex flex-col items-center justify-center text-center gap-4 min-h-[300px]">
-        <Sparkles size={48} className="text-[#7B1FA2]" />
-        <h3 className="font-black text-xl text-[#2c2c2c]">Интеллектуальный Текст</h3>
-        <p className="text-sm font-bold text-gray-500">Здесь можно будет запрашивать уникальные тексты под ваш уровень чтения напрямую через AI API.</p>
-        <button className="mt-4 bg-[#7B1FA2] text-white border-2 border-[#2c2c2c] font-bold py-3 px-6 rounded-xl shadow-[2px_2px_0px_rgba(44,44,44,1)] opacity-50 cursor-not-allowed">
-          В разработке
-        </button>
+
+      <div className="flex-1 flex flex-col items-center justify-center bg-white border-2 border-[#2c2c2c] rounded-3xl p-6 shadow-[4px_4px_0px_rgba(44,44,44,1)] mb-8 min-h-[300px]">
+        {score === null ? (
+          <div className="text-4xl font-black text-[#2c2c2c] text-center mb-8 h-12 flex items-center justify-center">
+            {wordIndex >= rsvpWords.length ? "Готово!" : (isRecording ? rsvpWords[wordIndex] : "Нажми Mic")}
+          </div>
+        ) : (
+          <div className="text-xl font-bold text-center leading-relaxed flex flex-wrap justify-center gap-x-2 text-[#2c2c2c] mb-8">
+            {wordAnalysis.map((item, index) => <span key={index} className={`transition-all duration-300 ${item.isCorrect ? 'text-green-600 font-black' : 'text-red-500 line-through decoration-2 opacity-80'}`}>{item.word}</span>)}
+          </div>
+        )}
+
+        <div className="w-full space-y-6">
+          <input type="range" min="50" max="600" step="10" value={wpm} onChange={(e) => setWpm(Number(e.target.value))} disabled={isRecording} className="w-full accent-[#E53935]" />
+          <div className="w-full min-h-[40px] bg-gray-50 border-2 border-dashed border-gray-300 rounded-xl p-2 text-center text-xs font-medium text-gray-600">
+            {transcript || (isRecording ? "Записываю голос..." : "Микрофон выключен")}
+          </div>
+          <div className="flex justify-center gap-4">
+            <button onClick={toggleChallengeRecording} className={`${isRecording ? 'bg-red-500 animate-pulse' : 'bg-[#E53935]'} text-white border-2 border-[#2c2c2c] p-5 rounded-full shadow-[4px_4px_0px_rgba(44,44,44,1)] active:shadow-none active:translate-y-[4px] transition-all`}>
+              {isRecording ? <Square fill="currentColor" size={28} /> : <Mic size={28} />}
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className={`w-full bg-[#F7F3E8] border-2 border-[#2c2c2c] rounded-xl p-4 text-center font-black text-2xl transition-all flex justify-between px-6 ${score !== null ? 'text-[#F09433]' : 'text-gray-400'}`}>
+        <span>Оценка:</span><span>{score !== null ? `${score}%` : '__ / 100'}</span>
       </div>
     </div>
   );
 
-  // New UI Placeholder: User Ingestion
-  const renderIngest = () => (
-    <div className="flex flex-col h-full w-full max-w-md mx-auto animate-in slide-in-from-right-8 duration-300">
-      <header className="flex items-center justify-between mb-8">
-        <button onClick={() => setActiveScreen('dashboard')} className="p-2 border-2 border-[#2c2c2c] rounded-full shadow-[2px_2px_0px_rgba(44,44,44,1)] active:shadow-none active:translate-y-[2px] bg-white">
-          <ArrowLeft size={20} />
-        </button>
-        <h2 className="font-black text-lg uppercase tracking-wide">Свой Текст</h2>
-        <div className="w-10"></div>
-      </header>
-      <div className="bg-white border-2 border-[#2c2c2c] rounded-3xl p-6 shadow-[4px_4px_0px_rgba(44,44,44,1)] flex flex-col gap-4">
-        <label className="font-black text-sm uppercase text-[#2c2c2c]">Вставьте текст для тренировки:</label>
+  const renderIngest = () => {
+    const renderManualTab = () => (
+      <div className="space-y-4 animate-in fade-in duration-300">
         <textarea
           value={customText}
           onChange={(e) => setCustomText(e.target.value)}
           placeholder="Например: Любой скопированный абзац из статьи или книги..."
-          className="w-full h-48 p-4 border-2 border-[#2c2c2c] rounded-xl bg-gray-50 font-medium text-sm resize-none focus:outline-none focus:bg-white"
+          className="w-full h-48 p-4 border-2 border-[#2c2c2c] rounded-xl bg-gray-50 font-medium text-sm resize-none focus:outline-none focus:bg-white text-[#2c2c2c]"
         />
-        <button
-          onClick={() => {
-            if (!customText.trim()) return;
-            setRsvpWords(customText.trim().split(/\s+/));
-            setWordIndex(0);
-            setIsPlaying(true);
-            setActiveScreen('rsvp');
-          }}
-          className="w-full bg-[#43A047] text-white border-2 border-[#2c2c2c] font-bold py-3 px-4 rounded-xl shadow-[2px_2px_0px_rgba(44,44,44,1)] active:shadow-none active:translate-y-[2px] active:translate-x-[2px] transition-all"
-        >
-          Загрузить в тренажер
-        </button>
+        <div className="grid grid-cols-2 gap-2 mt-4">
+           <button disabled={!customText.trim()} onClick={() => { setTargetWords(customText.trim().split(/\s+/)); setWordIndex(0); setScore(null); setIsPlaying(true); setActiveScreen('rsvp'); }} className={`text-white border-2 border-[#2c2c2c] font-bold py-3 rounded-xl shadow-[2px_2px_0px_rgba(44,44,44,1)] active:translate-y-[2px] flex flex-col items-center justify-center gap-1 ${customText.trim() ? 'bg-[#4A90E2]' : 'bg-gray-300 shadow-none'}`}><BookOpen size={18}/><span>RSVP</span></button>
+           <button disabled={!customText.trim()} onClick={() => { setTargetWords(customText.trim().split(/\s+/)); setWordIndex(0); setScore(null); setActiveScreen('challenge'); }} className={`text-white border-2 border-[#2c2c2c] font-bold py-3 rounded-xl shadow-[2px_2px_0px_rgba(44,44,44,1)] active:translate-y-[2px] flex flex-col items-center justify-center gap-1 ${customText.trim() ? 'bg-[#E53935]' : 'bg-gray-300 shadow-none'}`}><Zap size={18}/><span>Синхронно</span></button>
+        </div>
       </div>
-    </div>
-  );
+    );
+
+    const renderAITab = () => (
+      <div className="space-y-4 animate-in fade-in duration-300">
+        <div className="space-y-3">
+          <select value={topic} onChange={(e) => setTopic(e.target.value)} className="w-full p-3 border-2 border-[#2c2c2c] rounded-xl bg-gray-50 font-bold text-sm focus:bg-white text-[#2c2c2c]">
+            <option value="Технологии и ИИ">💻 Технологии и ИИ</option>
+            <option value="Классическая Литература">📚 Классическая Литература</option>
+            <option value="Повседневная жизнь">☕ Повседневная жизнь</option>
+          </select>
+          <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)} className="w-full p-3 border-2 border-[#2c2c2c] rounded-xl bg-gray-50 font-bold text-sm focus:bg-white text-[#2c2c2c]">
+            <option value="A2 (Базовый)">A2 (Базовый)</option>
+            <option value="B1 (Средний)">B1 (Средний)</option>
+            <option value="B2 (Продвинутый)">B2 (Продвинутый)</option>
+          </select>
+        </div>
+        <button 
+          onClick={async () => {
+            setIsLoadingAI(true); setAiText("");
+            try {
+              const res = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic, difficulty, maxWords: 20 }) });
+              const data = await res.json();
+              if (data.text) setAiText(data.text);
+            } catch (err) {} finally { setIsLoadingAI(false); }
+          }} 
+          disabled={isLoadingAI} 
+          className={`w-full text-white border-2 border-[#2c2c2c] font-bold py-3 px-4 rounded-xl shadow-[2px_2px_0px_rgba(44,44,44,1)] active:translate-y-[2px] active:translate-x-[2px] transition-all flex justify-center gap-2 ${isLoadingAI ? 'bg-gray-400 cursor-wait shadow-none' : 'bg-[#7B1FA2]'}`}
+        >
+          <Sparkles size={18} /><span>{isLoadingAI ? "Генерирую..." : "Создать AI текст"}</span>
+        </button>
+        {aiText && (
+          <div className="border-t-2 border-dashed border-gray-200 pt-4 mt-2">
+            <div className="bg-[#F7F3E8] p-3 rounded-xl border-2 border-[#2c2c2c] max-h-36 overflow-y-auto text-xs font-medium mb-4 text-[#2c2c2c]">{aiText}</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={() => { setTargetWords(aiText.trim().split(/\s+/)); setWordIndex(0); setScore(null); setIsPlaying(true); setActiveScreen('rsvp'); }} className="bg-[#4A90E2] text-white border-2 border-[#2c2c2c] font-bold py-2 rounded-xl text-xs uppercase shadow-[2px_2px_0px_rgba(44,44,44,1)] active:translate-y-[2px] flex flex-col items-center justify-center"><BookOpen size={16} className="mb-1"/>RSVP</button>
+              <button onClick={() => { setTargetWords(aiText.trim().split(/\s+/)); setWordIndex(0); setScore(null); setActiveScreen('challenge'); }} className="bg-[#E53935] text-white border-2 border-[#2c2c2c] font-bold py-2 rounded-xl text-xs uppercase shadow-[2px_2px_0px_rgba(44,44,44,1)] active:translate-y-[2px] flex flex-col items-center justify-center"><Zap size={16} className="mb-1"/>Challenge</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+
+    return (
+      <div className="flex flex-col h-full w-full max-w-md mx-auto animate-in slide-in-from-right-8 duration-300">
+        <header className="flex items-center justify-between mb-8">
+          <button onClick={() => setActiveScreen('dashboard')} className="p-2 border-2 border-[#2c2c2c] rounded-full shadow-[2px_2px_0px_rgba(44,44,44,1)] active:translate-y-[2px] bg-white"><ArrowLeft size={20} /></button>
+          <h2 className="font-black text-lg uppercase tracking-wide">Свой Текст</h2><div className="w-10"></div>
+        </header>
+        <div className="bg-white border-2 border-[#2c2c2c] rounded-3xl p-6 shadow-[4px_4px_0px_rgba(44,44,44,1)] flex flex-col gap-6">
+          <div className="grid grid-cols-2 gap-2 border-b-2 border-dashed border-gray-200 pb-4">
+            <button onClick={() => setActiveIngestTab('Manual')} className={`flex items-center justify-center gap-2 py-3 rounded-xl border-2 font-bold text-sm uppercase transition-all ${activeIngestTab === 'Manual' ? 'bg-[#43A047] text-white border-[#2c2c2c] shadow-[2px_2px_0px_rgba(44,44,44,1)]' : 'bg-gray-100 text-gray-600 border-gray-200 shadow-none'}`}><Upload size={18} /><span>Manual</span></button>
+            <button onClick={() => setActiveIngestTab('AI')} className={`flex items-center justify-center gap-2 py-3 rounded-xl border-2 font-bold text-sm uppercase transition-all ${activeIngestTab === 'AI' ? 'bg-[#7B1FA2] text-white border-[#2c2c2c] shadow-[2px_2px_0px_rgba(44,44,44,1)]' : 'bg-gray-100 text-gray-600 border-gray-200 shadow-none'}`}><Sparkles size={18} /><span>Генерация AI</span></button>
+          </div>
+          {activeIngestTab === 'Manual' ? renderManualTab() : renderAITab()}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-start p-6 bg-[#F7F3E8] text-[#2c2c2c] font-sans selection:bg-[#F09433] selection:text-white">
       {activeScreen === 'dashboard' && renderDashboard()}
       {activeScreen === 'rsvp' && renderRSVP()}
       {activeScreen === 'voice' && renderVoice()}
-      {activeScreen === 'dynamic' && renderDynamic()}
+      {activeScreen === 'challenge' && renderChallenge()}
       {activeScreen === 'ingest' && renderIngest()}
     </main>
   );
