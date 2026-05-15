@@ -44,6 +44,16 @@ export default function Home() {
   // User Ingestion State
   const [customText, setCustomText] = useState("");
 
+  // --- LOCAL STORAGE RECOVERY ---
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const savedVoiceTarget = localStorage.getItem('lectio_saved_voice_target');
+      if (savedVoiceTarget) {
+        setVoiceTarget(savedVoiceTarget);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     try {
       if (typeof window !== 'undefined' && window.Telegram?.WebApp) {
@@ -150,6 +160,9 @@ export default function Home() {
       const data = await res.json();
       if (data?.text) {
         setVoiceTarget(data.text);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('lectio_saved_voice_target', data.text);
+        }
       }
     } catch (err) {
       console.warn("Client dropped OpenRouter fetch payload. Keeping current target buffer.");
