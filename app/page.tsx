@@ -46,6 +46,9 @@ export default function Home() {
   const [score, setScore] = useState<number | null>(null);
   const [wordAnalysis, setWordAnalysis] = useState<AnalyzedWord[]>([]);
   const recognitionRef = useRef<any>(null);
+  const [readingTime, setReadingTime] = useState<number | null>(null);
+  const [recordingStartTime, setRecordingStartTime] = useState<number | null>(null);
+  const isIntentionalStopRef = useRef<boolean>(false);
 
   // User Ingestion Tab States
   const [activeIngestTab, setActiveIngestTab] = useState<'Manual' | 'AI'>('Manual');
@@ -125,19 +128,50 @@ export default function Home() {
     };
   }, [isPlaying, wordIndex, wpm, rsvpWords]);
 
+  const stopAndScoreVoice = (finalTranscript: string) => {
+    recognitionRef.current?.stop();
+    setIsRecording(false);
+    isIntentionalStopRef.current = true;
+    
+    // Calculate seconds elapsed
+    if (recordingStartTime) {
+      const seconds = (Date.now() - recordingStartTime) / 1000;
+      setReadingTime(Number(seconds.toFixed(1)));
+    }
+    
+    analyzeAndScore(finalTranscript);
+  };
+
   const toggleRecording = () => {
     if (isRecording) {
-      recognitionRef.current?.stop();
-      setIsRecording(false);
-      analyzeAndScore(transcript);
+      stopAndScoreVoice(transcript);
     } else {
       setTranscript("");
       setScore(null);
       setWordAnalysis([]);
-      recognitionRef.current?.start();
+      setReadingTime(null);
+      setRecordingStartTime(Date.now());
+      isIntentionalStopRef.current = false;
+      
+      try {
+        recognitionRef.current?.start();
+      } catch(e) {}
       setIsRecording(true);
     }
   };
+
+  // Auto-stop when transcript length matches target
+  useEffect(() => {
+    if (isRecording && transcript && activeScreen === 'voice') {
+      const spokenWords = transcript.trim().split(/\s+/).filter(w => w.length > 0);
+      const targetWordsArr = voiceTarget.trim().split(/\s+/).filter(w => w.length > 0);
+      
+      // If user spoke at least as many words as the target phrase, auto trigger the stop
+      if (spokenWords.length >= targetWordsArr.length) {
+        stopAndScoreVoice(transcript);
+      }
+    }
+  }, [transcript, isRecording, activeScreen, voiceTarget, recordingStartTime]);
 
   const analyzeAndScore = (userSpeech: string) => {
     const clean = (text: string) => text.toLowerCase().replace(/[.,!?;:]/g, '').trim();
@@ -381,8 +415,15 @@ export default function Home() {
           </div>
         </div>
 
-        <div className={`w-full bg-[#F7F3E8] border-2 border-[#2c2c2c] rounded-xl p-4 text-center font-black text-2xl transition-all ${score !== null ? 'text-[#F09433]' : 'text-gray-400'}`}>
-          Оценка: {score !== null ? `${score}%` : '__ / 100'}
+        <div className="grid grid-cols-2 gap-3 w-full">
+          <div className={`bg-[#F7F3E8] border-2 border-[#2c2c2c] rounded-xl p-4 text-center font-black text-xl transition-all flex flex-col items-center justify-center ${score !== null ? 'text-[#F09433]' : 'text-gray-400'}`}>
+            <span className="text-[10px] uppercase font-bold text-gray-500 mb-1 tracking-widest">Оценка</span>
+            <span>{score !== null ? `${score}%` : '__'}</span>
+          </div>
+          <div className={`bg-[#F7F3E8] border-2 border-[#2c2c2c] rounded-xl p-4 text-center font-black text-xl transition-all flex flex-col items-center justify-center ${readingTime !== null ? 'text-[#4A90E2]' : 'text-gray-400'}`}>
+            <span className="text-[10px] uppercase font-bold text-gray-500 mb-1 tracking-widest">Время</span>
+            <span>{readingTime !== null ? `${readingTime} сек` : '__'}</span>
+          </div>
         </div>
       </div>
     );
